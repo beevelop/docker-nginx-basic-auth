@@ -2,12 +2,12 @@ name: Docker Image
 
 on:
   schedule:
-    - cron: '17 10 * * 2'
+    - cron: '0 10 * * *'
   workflow_dispatch:
   pull_request:
-    branches: [latest]
   push:
-    branches: [latest]
+    # Validate the winter clean through its pull request without publishing a review tag.
+    branches-ignore: [winter-clean-2026]
     tags: ['v*.*.*']
 
 permissions:
@@ -18,22 +18,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IMAGE: beevelop/nginx-basic-auth
-  PUBLISH: >-
-    ${{ github.repository == 'beevelop/docker-nginx-basic-auth' &&
-        github.actor != 'dependabot[bot]' &&
-        ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-         (github.event_name != 'pull_request' && github.ref == 'refs/heads/latest')) }}
+  PLATFORMS: linux/amd64,linux/arm64/v8,linux/ppc64le,linux/s390x,linux/386,linux/arm/v7,linux/arm/v6
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.actor != 'dependabot[bot]' }}
 
 jobs:
   main:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set image name
+        run: printf 'IMAGE=%s\n' "${GITHUB_REPOSITORY/docker-/}" >> "$GITHUB_ENV"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64,arm,ppc64le,s390x
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -46,10 +50,11 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          pull: true
           load: true
           tags: nginx-basic-auth:smoke
 
-      - name: Test HTTP authentication and forwarding
+      - name: Test the existing proxy contract
         run: bash .github/scripts/smoke.sh nginx-basic-auth:smoke
 
       - name: Generate image tags and labels
@@ -66,26 +71,23 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # The Dockerfile only copies files into the base image, so no emulation is needed.
-      - name: Publish multi-platform image
-        if: env.PUBLISH == 'true'
-        id: publish
+      - name: Build all supported platforms
+        id: release
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/amd64,linux/arm64/v8,linux/ppc64le,linux/s390x,linux/386,linux/arm/v7,linux/arm/v6
-          push: true
+          platforms: ${{ env.PLATFORMS }}
+          pull: true
+          push: ${{ env.PUBLISH == 'true' }}
+          outputs: ${{ env.PUBLISH != 'true' && 'type=cacheonly' || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          provenance: mode=min
-          sbom: true
 
       - name: Report critical and high CVEs with Docker Scout
         if: env.PUBLISH == 'true'
-        continue-on-error: true
         uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: cves
-          image: ${{ env.IMAGE }}@${{ steps.publish.outputs.digest }}
+          image: ${{ env.IMAGE }}@${{ steps.release.outputs.digest }}
           only-severities: critical,high
           exit-code: false

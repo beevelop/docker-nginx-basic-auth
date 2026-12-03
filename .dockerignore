@@ -1,4 +1,2 @@
-*
-!Dockerfile
-!auth.conf
-!launch.sh
+.git
+.github

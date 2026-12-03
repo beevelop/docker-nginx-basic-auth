@@ -4,34 +4,33 @@
 
 # Nginx Basic Auth proxy
 
-Protect an HTTP service behind nginx with HTTP Basic authentication. This image uses nginx 1.30.8 stable on Alpine and listens on container port 80. The nginx master initializes the configuration and workers run as the `nginx` user.
+Protect an HTTP service behind nginx with HTTP Basic authentication. This image uses the full nginx 1.31.10 Alpine base and listens on container port 80.
 
 ## Quickstart
 
-Use Docker Compose and an `htpasswd` file. On Debian and Ubuntu, install `apache2-utils` if `htpasswd` is missing.
+Run the proxy and an example upstream on the same Docker network.
 
 ```sh
-git clone https://github.com/beevelop/docker-nginx-basic-auth.git
-cd docker-nginx-basic-auth
-(umask 077; htpasswd -cB users.htpasswd alice)
-docker compose -f docker-stack.yml up -d
-curl -u alice http://127.0.0.1:8080/
+docker network create nginx-auth-demo
+docker run -d --network nginx-auth-demo --name web nginx:alpine
+docker run -d --network nginx-auth-demo --name auth \
+  -p 127.0.0.1:8080:80 beevelop/nginx-basic-auth
+curl -u foo:bar http://127.0.0.1:8080/
 ```
 
-Run `htpasswd -B users.htpasswd another-user` to add users. Omit `-c` when updating an existing file. The example proxies a welcome page on the Compose network, where only the proxy is exposed to the host. Change the `web` service to your upstream and set `FORWARD_PORT` if it listens on another port. Run `docker compose -f docker-stack.yml down` to stop the example. This example binds to loopback in Compose. Swarm ingress publishes on all host interfaces even when a loopback address is specified.
+The example credentials are `foo` and `bar`. Supply your own password records with `HTPASSWD` when deploying the proxy. The existing [Compose and Swarm example](docker-stack.yml) can also run the demo.
 
 ## Configuration
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `HTPASSWD_FILE` | | Path inside the container to a readable `htpasswd` file. Prefer a Compose secret or a read-only mount. |
-| `HTPASSWD` | | Inline `htpasswd` records separated by newlines. Single-quote literal records to protect `$` characters in hashes. |
-| `FORWARD_HOST` | `web` | Upstream hostname or IPv4 address, resolvable inside the container. |
+| `HTPASSWD` | `foo` / `bar` | Inline htpasswd records separated by newlines. Single-quote literal records to preserve dollar signs in hashes. |
+| `FORWARD_HOST` | `web` | Upstream address reachable from the container. |
 | `FORWARD_PORT` | `80` | Upstream HTTP port. |
 
-Supply exactly one credential option. Upgrading from an older image requires configuring your own credentials if the deployment used the previous `foo` / `bar` default. Existing `HTPASSWD` records continue to work. Recreate the proxy to apply credential changes or resolve a replaced upstream hostname again.
+For a custom login, create an htpasswd file with a tool such as `htpasswd -cB users.htpasswd alice`, then pass its contents as `-e HTPASSWD="$(cat users.htpasswd)"` when creating the container. One record per line enables multiple users. Compose YAML requires literal dollar signs in inline hashes to be escaped as `$$`.
 
-For plain `docker run`, attach both containers to the same user-defined network and use the upstream container name as `FORWARD_HOST`. Mount the credentials file with `--mount type=bind,src="$(pwd)/users.htpasswd",dst=/run/secrets/proxy_users,readonly` and set `-e HTPASSWD_FILE=/run/secrets/proxy_users`. For remote clients, terminate HTTPS at a trusted gateway in front of this proxy. The proxy consumes the Basic credentials and omits the `Authorization` header when forwarding upstream.
+The proxy forwards the client's Authorization header to the upstream after successful authentication. The launcher renders the templates from `/opt` into `/etc/nginx` on startup.
 
 ## Build and test
 
@@ -40,7 +39,7 @@ docker build -t nginx-basic-auth:local .
 bash .github/scripts/smoke.sh nginx-basic-auth:local
 ```
 
-Pull requests build and exercise the proxy without registry credentials. GitHub Actions publishes from `latest` and `v*.*.*` release tags, with a weekly scheduled refresh of `nightly` and `latest`. Prefer a release tag or image digest when deploying.
+Pull requests exercise the existing proxy contract and build all seven supported platforms. Scheduled builds refresh `latest` and `nightly` daily at 10:00 UTC. Branch pushes, version tags, and manual runs can publish as before. Use a release tag or digest when you need to pin a deployment.
 
 ---
 
