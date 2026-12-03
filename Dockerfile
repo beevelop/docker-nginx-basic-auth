@@ -6,7 +6,9 @@ ENV HTPASSWD='foo:$apr1$odHl5EJN$KbxMfo86Qdve2FH4owePn.' \
 
 WORKDIR /opt
 
-RUN apk add --no-cache gettext
+# Apply Alpine security fixes available ahead of the pinned nginx image refresh.
+RUN apk upgrade --no-cache busybox busybox-binsh libcrypto3 libssl3 libxml2 zlib \
+    && apk add --no-cache gettext
 
 COPY auth.conf auth.htpasswd launch.sh ./
 
