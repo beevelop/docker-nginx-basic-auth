@@ -1,16 +1,10 @@
-FROM nginx:alpine
+FROM nginx:1.30.8-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900
 
-ENV HTPASSWD='foo:$apr1$odHl5EJN$KbxMfo86Qdve2FH4owePn.' \
-    FORWARD_PORT=80 \
-    FORWARD_HOST=web
+ENV FORWARD_HOST=web \
+    FORWARD_PORT=80
 
-WORKDIR /opt
+COPY auth.conf /opt/nginx-basic-auth/auth.conf.template
+COPY --chmod=0755 launch.sh /usr/local/bin/launch.sh
 
-RUN apk add --no-cache gettext
-
-COPY auth.conf auth.htpasswd launch.sh ./
-
-# make sure root login is disabled
-RUN sed -i -e 's/^root::/root:!:/' /etc/shadow
-
-CMD ["./launch.sh"]
+ENTRYPOINT ["/usr/local/bin/launch.sh"]
+CMD ["nginx", "-g", "daemon off;"]

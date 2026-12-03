@@ -1,71 +1,50 @@
-![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/beevelop/docker-nginx-basic-auth/docker.yml?style=for-the-badge)
-![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/nginx-basic-auth.svg?style=for-the-badge)
-![Docker Stars](https://img.shields.io/docker/stars/beevelop/nginx-basic-auth?style=for-the-badge)
-![Docker Image Size (tag)](https://img.shields.io/docker/image-size/beevelop/nginx-basic-auth/latest?style=for-the-badge)
-![License](https://img.shields.io/github/license/beevelop/docker-nginx-basic-auth?style=for-the-badge)
-[![GitHub release](https://img.shields.io/github/release/beevelop/docker-nginx-basic-auth.svg?style=for-the-badge)](https://github.com/beevelop/docker-nginx-basic-auth/releases)
-![GitHub Release Date](https://img.shields.io/github/release-date/beevelop/docker-nginx-basic-auth?style=for-the-badge)
-![CalVer](https://img.shields.io/badge/CalVer-YYYY.MM.MICRO-22bfda.svg?style=for-the-badge)
-[![Beevelop](https://img.shields.io/badge/-%20Made%20with%20%F0%9F%8D%AF%20by%20%F0%9F%90%9Dvelop-blue.svg?style=for-the-badge)](https://beevelop.com)
+[![Docker Image CI](https://github.com/beevelop/docker-nginx-basic-auth/actions/workflows/docker.yml/badge.svg)](https://github.com/beevelop/docker-nginx-basic-auth/actions/workflows/docker.yml)
+[![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/nginx-basic-auth)](https://hub.docker.com/r/beevelop/nginx-basic-auth)
+[![GitHub release](https://img.shields.io/github/v/release/beevelop/docker-nginx-basic-auth)](https://github.com/beevelop/docker-nginx-basic-auth/releases)
 
-# Docker Nginx Basic Auth - Simple Authentication Proxy
+# Nginx Basic Auth proxy
 
-> Lightweight nginx reverse proxy with HTTP basic authentication for securing Docker containers and web applications.
+Protect an HTTP service behind nginx with HTTP Basic authentication. This image uses nginx 1.30.8 stable on Alpine and listens on container port 80. The nginx master initializes the configuration and workers run as the `nginx` user.
 
 ## Quickstart
 
-```bash
-docker run -d --name web dockercloud/hello-world
-docker run -d -p 80:80 --link web:web --name auth beevelop/nginx-basic-auth
+Use Docker Compose and an `htpasswd` file. On Debian and Ubuntu, install `apache2-utils` if `htpasswd` is missing.
+
+```sh
+git clone https://github.com/beevelop/docker-nginx-basic-auth.git
+cd docker-nginx-basic-auth
+(umask 077; htpasswd -cB users.htpasswd alice)
+docker compose -f docker-stack.yml up -d
+curl -u alice http://127.0.0.1:8080/
 ```
 
-Try accessing and logging in with username `foo` and password `bar`.
-
-## Advanced
-
-```bash
-docker run -d \
-           -e HTPASSWD='foo:$apr1$odHl5EJN$KbxMfo86Qdve2FH4owePn.' \
-           -e FORWARD_PORT=1337 \
-           --link web:web -p 8080:80 \
-           --name auth \
-           beevelop/nginx-basic-auth
-```
-
-> Use single quotes to prevent unwanted interpretation of `$` signs!
+Run `htpasswd -B users.htpasswd another-user` to add users. Omit `-c` when updating an existing file. The example proxies a welcome page on the Compose network, where only the proxy is exposed to the host. Change the `web` service to your upstream and set `FORWARD_PORT` if it listens on another port. Run `docker compose -f docker-stack.yml down` to stop the example. This example binds to loopback in Compose. Swarm ingress publishes on all host interfaces even when a loopback address is specified.
 
 ## Configuration
 
-- `HTPASSWD` (default: `foo:$apr1$odHl5EJN$KbxMfo86Qdve2FH4owePn.`): Will be written to the .htpasswd file on launch (non-persistent)
-- `FORWARD_PORT` (default: `80`): Port of the **source** container that should be forwarded
-- `FORWARD_HOST` (default: `web`): Hostname of the **source** container that should be forwarded
-  > The container does not need any volumes to be mounted! Nonetheless you will find all interesting files at `/etc/nginx/*`.
+| Variable | Default | Description |
+| --- | --- | --- |
+| `HTPASSWD_FILE` | | Path inside the container to a readable `htpasswd` file. Prefer a Compose secret or a read-only mount. |
+| `HTPASSWD` | | Inline `htpasswd` records separated by newlines. Single-quote literal records to protect `$` characters in hashes. |
+| `FORWARD_HOST` | `web` | Upstream hostname or IPv4 address, resolvable inside the container. |
+| `FORWARD_PORT` | `80` | Upstream HTTP port. |
 
-## Multiple Users
+Supply exactly one credential option. Upgrading from an older image requires configuring your own credentials if the deployment used the previous `foo` / `bar` default. Existing `HTPASSWD` records continue to work. Recreate the proxy to apply credential changes or resolve a replaced upstream hostname again.
 
-Multiple Users are possible by separating the users by newline. To pass the newlines properly you need to use Shell Quoting (like `$'foo\nbar'`):
+For plain `docker run`, attach both containers to the same user-defined network and use the upstream container name as `FORWARD_HOST`. Mount the credentials file with `--mount type=bind,src="$(pwd)/users.htpasswd",dst=/run/secrets/proxy_users,readonly` and set `-e HTPASSWD_FILE=/run/secrets/proxy_users`. For remote clients, terminate HTTPS at a trusted gateway in front of this proxy. The proxy consumes the Basic credentials and omits the `Authorization` header when forwarding upstream.
 
+## Build and test
+
+```sh
+docker build -t nginx-basic-auth:local .
+bash .github/scripts/smoke.sh nginx-basic-auth:local
 ```
-docker run -d --link web:web --name auth \
-           -e HTPASSWD=$'foo:$apr1$odHl5EJN$KbxMfo86Qdve2FH4owePn.\ntest:$apr1$LKkW8P4Y$P1X/r2YyaexhVL1LzZAQm.' \
-           beevelop/nginx-basic-auth
-```
 
-results in 2 users (`foo:bar` and `test:test`).
-
-## Troubleshooting
-
-**Error: `nginx: [emerg] host not found in upstream "web"`**
-- Ensure you link the container as `web` using `--link foobar:web`
-
-## Limitations
-
-- SSL/HTTPS is not currently supported
-- For SSL requirements, consider using `jwilder/nginx-proxy` as a central gateway with `VIRTUAL_HOST` environment variable
+Pull requests build and exercise the proxy without registry credentials. GitHub Actions publishes from `latest` and `v*.*.*` release tags, with a weekly scheduled refresh of `nightly` and `latest`. Prefer a release tag or image digest when deploying.
 
 ---
 
-# All Docker Images
+## Related Beevelop images
 
 | Badge | Pulls | Build Status | Release Date | Release |
 | --- | --- | --- | --- | --- |
@@ -76,11 +55,3 @@ results in 2 users (`foo:bar` and `test:test`).
 | [![cordova](https://img.shields.io/badge/beevelop%2Fcordova-grey?style=flat-square&logo=github)](https://github.com/beevelop/docker-cordova) | ![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/cordova.svg?style=flat-square) | ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/beevelop/docker-cordova/docker.yml?style=flat-square) | ![GitHub Release Date](https://img.shields.io/github/release-date/beevelop/docker-cordova?style=flat-square) | ![GitHub release](https://img.shields.io/github/release/beevelop/docker-cordova.svg?style=flat-square) |
 | [![ionic](https://img.shields.io/badge/beevelop%2Fionic-grey?style=flat-square&logo=github)](https://github.com/beevelop/docker-ionic) | ![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/ionic.svg?style=flat-square) | ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/beevelop/docker-ionic/docker.yml?style=flat-square) | ![GitHub Release Date](https://img.shields.io/github/release-date/beevelop/docker-ionic?style=flat-square) | ![GitHub release](https://img.shields.io/github/release/beevelop/docker-ionic.svg?style=flat-square) |
 | [![nginx-basic-auth](https://img.shields.io/badge/beevelop%2Fnginx_basic_auth-grey?style=flat-square&logo=github)](https://github.com/beevelop/docker-nginx-basic-auth) | ![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/nginx-basic-auth.svg?style=flat-square) | ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/beevelop/docker-nginx-basic-auth/docker.yml?style=flat-square) | ![GitHub Release Date](https://img.shields.io/github/release-date/beevelop/docker-nginx-basic-auth?style=flat-square) | ![GitHub release](https://img.shields.io/github/release/beevelop/docker-nginx-basic-auth.svg?style=flat-square) |
-
----
-
-![Beevelop's Docker Image Hierarchy](https://gist.githubusercontent.com/beevelop/b0cddab7209a683c77560d06ff00bc8e/raw/15429ee1d02e2c4dc019b760ca8c7ceff5911b82/hierarchy.png)
-
-### Use tags where possible, because
-
-![One does not simply use latest](https://i.imgflip.com/1fgwxr.jpg)
