@@ -34,6 +34,9 @@ docker run --rm "$image" sh -ec '
     command -v curl >/dev/null
     test -f /docker-entrypoint.d/20-envsubst-on-templates.sh
 '
+docker run --rm --user 65534:65534 "$image" sh -ec '
+    test -r auth.conf && test -r auth.htpasswd && test -x launch.sh
+'
 docker run --rm "$image" nginx -v
 
 cat > "$scratch/backend.conf" <<'NGINX'

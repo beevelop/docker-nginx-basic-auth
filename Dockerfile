@@ -10,7 +10,9 @@ RUN apk add --no-cache gettext
 
 COPY auth.conf auth.htpasswd launch.sh ./
 
-# make sure root login is disabled
-RUN sed -i -e 's/^root::/root:!:/' /etc/shadow
+# Preserve the published file permissions and disable root login.
+RUN chmod 0644 auth.conf auth.htpasswd \
+    && chmod 0755 launch.sh \
+    && sed -i -e 's/^root::/root:!:/' /etc/shadow
 
 CMD ["./launch.sh"]
