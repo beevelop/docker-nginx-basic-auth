@@ -2,63 +2,92 @@ name: Docker Image
 
 on:
   schedule:
-    - cron: "0 10 * * *" # everyday at 10am
+    - cron: '0 10 * * *'
   workflow_dispatch:
   pull_request:
-    branches: ["**"]
   push:
-    branches: ["**"]
-    tags: ["v*.*.*"]
+    # Validate the winter clean through its pull request without publishing a review tag.
+    branches-ignore: [winter-clean-2026]
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  platforms: linux/amd64,linux/arm64/v8,linux/ppc64le,linux/s390x,linux/386,linux/arm/v7,linux/arm/v6
+  PLATFORMS: linux/amd64,linux/arm64/v8,linux/ppc64le,linux/s390x,linux/386,linux/arm/v7,linux/arm/v6
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.actor != 'dependabot[bot]' }}
 
 jobs:
   main:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Check out the repo
-        uses: actions/checkout@v7
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.head_ref || github.ref }}
-      - name: Set imageName based on the repository name
-        id: step_one
-        run: |
-            imageName="${GITHUB_REPOSITORY/docker-/}"
-            echo $imageName
-            echo "imageName=$imageName" >> $GITHUB_ENV
-      - name: Docker meta
-        id: docker_meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.imageName }}
+          persist-credentials: false
+
+      - name: Set image name
+        run: printf 'IMAGE=%s\n' "${GITHUB_REPOSITORY/docker-/}" >> "$GITHUB_ENV"
+
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64,arm,ppc64le,s390x
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-      - name: Login to DockerHub
-        if: ${{ github.event_name != 'pull_request' && github.actor != 'dependabot[bot]' }}
-        uses: docker/login-action@v4.8.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Check Dockerfile
+        run: docker buildx build --check .
+
+      - name: Build smoke-test image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: nginx-basic-auth:smoke
+
+      - name: Test the existing proxy contract
+        run: bash .github/scripts/smoke.sh nginx-basic-auth:smoke
+
+      - name: Generate image tags and labels
+        if: env.PUBLISH == 'true'
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+
+      - name: Log in to Docker Hub
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push
-        id: docker_build
-        uses: docker/build-push-action@v7
+      - name: Build all supported platforms
+        id: release
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          platforms: ${{ env.platforms }}
-          push: ${{ github.event_name != 'pull_request' && github.actor != 'dependabot[bot]' }}
+          context: .
+          platforms: ${{ env.PLATFORMS }}
           pull: true
-          tags: ${{ steps.docker_meta.outputs.tags }}
-          labels: ${{ steps.docker_meta.outputs.labels }}
-      - name: Docker Scout
-        id: docker-scout-cves
-        if: ${{ github.event_name != 'pull_request' && github.actor != 'dependabot[bot]' }}
-        uses: docker/scout-action@v1.29.0
+          push: ${{ env.PUBLISH == 'true' }}
+          outputs: ${{ env.PUBLISH != 'true' && 'type=cacheonly' || '' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Report critical and high CVEs with Docker Scout
+        if: env.PUBLISH == 'true'
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: cves
-          image: ${{ env.imageName }}:${{ steps.docker_meta.outputs.version }}
+          image: ${{ env.IMAGE }}@${{ steps.release.outputs.digest }}
           only-severities: critical,high
           exit-code: false
