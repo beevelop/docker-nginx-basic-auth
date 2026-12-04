@@ -1,6 +1,12 @@
-[![Docker Image CI](https://github.com/beevelop/docker-nginx-basic-auth/actions/workflows/docker.yml/badge.svg)](https://github.com/beevelop/docker-nginx-basic-auth/actions/workflows/docker.yml)
-[![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/nginx-basic-auth)](https://hub.docker.com/r/beevelop/nginx-basic-auth)
-[![GitHub release](https://img.shields.io/github/v/release/beevelop/docker-nginx-basic-auth)](https://github.com/beevelop/docker-nginx-basic-auth/releases)
+![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/beevelop/docker-nginx-basic-auth/docker.yml?style=for-the-badge)
+![Docker Pulls](https://img.shields.io/docker/pulls/beevelop/nginx-basic-auth.svg?style=for-the-badge)
+![Docker Stars](https://img.shields.io/docker/stars/beevelop/nginx-basic-auth?style=for-the-badge)
+![Docker Image Size (tag)](https://img.shields.io/docker/image-size/beevelop/nginx-basic-auth/latest?style=for-the-badge)
+![License](https://img.shields.io/github/license/beevelop/docker-nginx-basic-auth?style=for-the-badge)
+[![GitHub release](https://img.shields.io/github/release/beevelop/docker-nginx-basic-auth.svg?style=for-the-badge)](https://github.com/beevelop/docker-nginx-basic-auth/releases)
+![GitHub Release Date](https://img.shields.io/github/release-date/beevelop/docker-nginx-basic-auth?style=for-the-badge)
+![CalVer](https://img.shields.io/badge/CalVer-YYYY.MM.MICRO-22bfda.svg?style=for-the-badge)
+[![Beevelop](https://img.shields.io/badge/-%20Made%20with%20%F0%9F%8D%AF%20by%20%F0%9F%90%9Dvelop-blue.svg?style=for-the-badge)](https://beevelop.com)
 
 # Nginx Basic Auth proxy
 
